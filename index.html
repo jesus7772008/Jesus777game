@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Juego 2D PRO con Tienda e Inventario</title>
+<style>
+body{
+  margin:0;
+  background:radial-gradient(#000,#020b0f);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+  overflow:hidden;
+}
+canvas{
+  background:linear-gradient(#87CEEB,#E0F6FF);
+  border-radius:16px;
+  box-shadow:0 0 35px #00ffd5;
+}
+#tiendaOverlay, #inventarioOverlay{
+  position:absolute;
+  top:0; left:0;
+  width:100%; height:100%;
+  background:rgba(0,0,0,0.85);
+  display:none;
+  flex-direction:column;
+  justify-content:flex-start;
+  align-items:flex-end;
+  color:white;
+  font-family:sans-serif;
+  padding:20px;
+  box-sizing:border-box;
+}
+button{
+  padding:5px 10px;
+  margin:5px;
+  font-size:14px;
+  cursor:pointer;
+  border:none;
+  border-radius:6px;
+}
+#tiendaContent, #inventarioContent{
+  width:100%;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  margin-top:50px;
+}
+.skinItem{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  margin-bottom:15px;
+}
+.skinItem canvas{
+  width:60px;
+  height:60px;
+}
+.skinItem p{
+  margin:5px 0 0 0;
+  font-size:14px;
+}
+</style>
+</head>
+
+<body>
+<canvas id="game" width="420" height="260"></canvas>
+
+<!-- Tienda Overlay -->
+<div id="tiendaOverlay">
+  <div id="monedasDisplay">🪙 : 0</div>
+  <div id="tiendaContent">
+    <h1>Tienda</h1>
+    <div class="skinItem">
+      <canvas id="minionCanvas" width="60" height="60"></canvas>
+      <p>Minions</p>
+      <p>🪙 : 20</p>
+      <button id="comprarSkin">Comprar Skin</button>
+    </div>
+    <button id="cerrarTienda">Volver</button>
+  </div>
+</div>
+
+<!-- Inventario Overlay -->
+<div id="inventarioOverlay">
+  <div id="inventarioContent">
+    <h1>Inventario</h1>
+    <div id="skinsList"></div>
+    <button id="cerrarInventario">Volver</button>
+  </div>
+</div>
+
+<script>
+// ================= CANVAS =================
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const groundY=220;
+let state="menu";
+
+// ================= AUDIO =================
+const ac=new (window.AudioContext||window.webkitAudioContext)();
+function playSound(freq,type="sine",t=.2,v=.15){
+  let o=ac.createOscillator(),g=ac.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.value=v;
+  o.connect(g); g.connect(ac.destination);
+  o.start(); o.stop(ac.currentTime+t);
+}
+
+let musicTimer=null,bassTimer=null;
+let mi=0,bi=0;
+const melody=[392,440,392,349,392,440,523,440];
+const bass=[110,98,110,82];
+function startMusic(){
+  if(musicTimer) return;
+  musicTimer=setInterval(()=>{
+    let o=ac.createOscillator(),g=ac.createGain();
+    o.type="triangle"; o.frequency.value=melody[mi];
+    g.gain.value=0.045;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime+.6);
+    mi=(mi+1)%melody.length;
+  },650);
+  bassTimer=setInterval(()=>{
+    let o=ac.createOscillator(),g=ac.createGain();
+    o.type="sine"; o.frequency.value=bass[bi];
+    g.gain.value=0.05;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime+.9);
+    bi=(bi+1)%bass.length;
+  },1300);
+}
+function stopMusic(){
+  clearInterval(musicTimer);
+  clearInterval(bassTimer);
+  musicTimer=bassTimer=null;
+}
+
+// ================= TIENDA =================
+let monedasTotal=0;
+let skinComprada=false;
+let skinsCompradas=[];
+const tiendaOverlay=document.getElementById("tiendaOverlay");
+const inventarioOverlay=document.getElementById("inventarioOverlay");
+const monedasDisplay=document.getElementById("monedasDisplay");
+const comprarSkin=document.getElementById("comprarSkin");
+const cerrarTienda=document.getElementById("cerrarTienda");
+const skinsList=document.getElementById("skinsList");
+const cerrarInventario=document.getElementById("cerrarInventario");
+
+// Dibujar Minion
+const minionCanvas=document.getElementById("minionCanvas");
+const mctx=minionCanvas.getContext("2d");
+function dibujarMinion(ctx){
+  ctx.clearRect(0,0,60,60);
+  ctx.fillStyle="yellow"; ctx.fillRect(10,10,40,40);
+  ctx.fillStyle="white"; ctx.beginPath();
+  ctx.arc(30,25,8,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle="black"; ctx.beginPath();
+  ctx.arc(30,25,4,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle="gray"; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.rect(22,18,16,14); ctx.stroke();
+}
+dibujarMinion(mctx);
+
+function actualizarMonedas(){ monedasDisplay.textContent="🪙 : "+monedasTotal; }
+
+comprarSkin.onclick=()=>{
+  if(monedasTotal>=20 && !skinComprada){
+    monedasTotal-=20;
+    skinComprada=true;
+    skinsCompradas.push("Minions");
+    alert("¡Skin Minion comprada!");
+    actualizarMonedas();
+  }else if(skinComprada){
+    alert("¡Ya tienes la skin!");
+  }else{
+    alert("No tienes suficientes monedas.");
+  }
+};
+cerrarTienda.onclick=()=>{ tiendaOverlay.style.display="none"; state="menu"; };
+
+function abrirInventario(){
+  skinsList.innerHTML="";
+  skinsCompradas.forEach(nombre=>{
+    let div=document.createElement("div");
+    div.className="skinItem";
+    let c=document.createElement("canvas");
+    c.width=60; c.height=60;
+    let ctx2=c.getContext("2d");
+    if(nombre==="Minions") dibujarMinion(ctx2);
+    let p=document.createElement("p"); p.textContent=nombre;
+    div.appendChild(c); div.appendChild(p);
+    skinsList.appendChild(div);
+  });
+  inventarioOverlay.style.display="flex"; state="inventario";
+}
+cerrarInventario.onclick=()=>{ inventarioOverlay.style.display="none"; state="menu"; };
+
+// ================= JUEGO =================
+let clouds=[{x:40,y:40,s:.2},{x:180,y:60,s:.15},{x:330,y:35,s:.18}];
+let player={x:50,y:groundY-30,w:30,h:30,vy:0,jump:false};
+let platforms=[],coins=[],particles=[];
+let wall={x:420,y:groundY-45,w:18,h:45};
+let spike={x:650,y:groundY-120,size:26};
+let score=0,best=+localStorage.getItem("best")||0;
+let tick=0,lastCoinScore=0;
+let speed=2.2,levelSpeed=0,explode=0;
+
+function jump(){
+  if(!player.jump){ player.vy=-12.5; player.jump=true; playSound(420); }
+}
+
+function startGame(){
+  state="play"; startMusic();
+  score=0; tick=0; speed=2.2; levelSpeed=0; explode=0;
+  player.y=groundY-player.h; player.vy=0; player.jump=false;
+  wall.x=420; spike.x=650;
+  coins=[]; platforms=[]; particles=[];
+  genLevel();
+}
+
+function genLevel(){
+  for(let i=0;i<3;i++){ platforms.push({x:300+i*160,y:groundY-(70+i*30),w:70,h:12}); }
+}
+
+function spawnCoins(){
+  for(let i=0;i<3;i++){ coins.push({x:420+Math.random()*150,y:groundY-30-Math.random()*80,take:false}); }
+}
+
+function hit(a,b){ return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y; }
+
+// ================= DIBUJO =================
+function drawCloud(c){
+  ctx.fillStyle="white"; ctx.beginPath();
+  ctx.arc(c.x,c.y,16,0,Math.PI*2);
+  ctx.arc(c.x+20,c.y-5,20,0,Math.PI*2);
+  ctx.arc(c.x+40,c.y,16,0,Math.PI*2); ctx.fill();
+}
+function drawFloor(){
+  ctx.fillStyle="#8B3A1A"; ctx.fillRect(0,groundY,420,40);
+  ctx.strokeStyle="#5A1F0E";
+  for(let y=groundY;y<groundY+40;y+=10)
+    for(let x=0;x<420;x+=30)
+      ctx.strokeRect(x,y,30,10);
+}
+function drawButton(x,y,w,h,color,text){
+  ctx.fillStyle=color; ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle="black"; ctx.strokeRect(x,y,w,h);
+  ctx.fillStyle="white"; ctx.font="bold 16px Arial"; ctx.textAlign="center";
+  ctx.fillText(text,x+w/2,y+27); ctx.textAlign="left";
+}
+
+// ================= MENU =================
+const menuButtons=[
+  {x:50,y:180,w:70,h:40,text:"Iniciar",action:startGame},
+  {x:150,y:180,w:70,h:40,text:"Tienda",action:()=>{tiendaOverlay.style.display="flex"; state="menu";}},
+  {x:270,y:180,w:70,h:40,text:"Inventario",action:abrirInventario}
+];
+
+canvas.addEventListener("click", e=>{
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left; const my=e.clientY-rect.top;
+  if(state==="menu"){ menuButtons.forEach(btn=>{ if(mx>btn.x && mx<btn.x+btn.w && my>btn.y && my<btn.y+btn.h) btn.action(); }); }
+  else if(state==="play"){ jump(); }
+  else if(state==="over"){ if(mx>60&&mx<190&&my>145&&my<185) startGame(); if(mx>230&&mx<360&&my>145&&my<185) state="menu"; }
+});
+canvas.addEventListener("touchstart", e=>{
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.touches[0].clientX-rect.left; const my=e.touches[0].clientY-rect.top;
+  if(state==="menu"){ menuButtons.forEach(btn=>{ if(mx>btn.x && mx<btn.x+btn.w && my>btn.y && my<btn.y+btn.h) btn.action(); }); }
+  else if(state==="play"){ jump(); }
+  else if(state==="over"){ if(mx>60&&mx<190&&my>145&&my<185) startGame(); if(mx>230&&mx<360&&my>145&&my<185) state="menu"; }
+});
+
+// ================= LOOP =================
+function loop(){
+  ctx.clearRect(0,0,420,260);
+  if(state==="play"||state==="boom"){
+    clouds.forEach(c=>{ drawCloud(c); c.x-=c.s; if(c.x<-60) c.x=480; });
+    drawFloor();
+
+    tick++; if(tick>6){ score++; tick=0; }
+    if(score-lastCoinScore>=20){ spawnCoins(); lastCoinScore=score; }
+    let lvl=Math.floor(score/500); if(lvl>levelSpeed){ speed+=0.3; levelSpeed=lvl; }
+
+    player.vy+=0.6; player.y+=player.vy;
+    if(player.y>=groundY-player.h){ player.y=groundY-player.h; player.vy=0; player.jump=false; }
+
+    platforms.forEach(p=>{
+      p.x-=speed; if(p.x<-100) p.x=420+Math.random()*200;
+      if(hit(player,p)&&player.vy>0){ player.y=p.y-player.h; player.vy=0; player.jump=false; }
+      ctx.fillStyle="#555"; ctx.fillRect(p.x,p.y,p.w,p.h);
+    });
+
+    coins.forEach(c=>{
+      c.x-=speed;
+      if(!c.take && hit(player,{x:c.x,y:c.y,w:12,h:12})){ c.take=true; monedasTotal++; playSound(900); actualizarMonedas(); }
+      if(!c.take){ ctx.fillStyle="gold"; ctx.beginPath(); ctx.arc(c.x,c.y,6,0,Math.PI*2); ctx.fill(); }
+    });
+
+    wall.x-=speed; if(wall.x<-40) wall.x=420+120;
+    spike.x-=speed; if(spike.x<-40) spike.x=wall.x+160;
+
+    ctx.fillStyle="#6b2f00"; ctx.fillRect(wall.x,wall.y,wall.w,wall.h);
+    ctx.fillStyle="red"; ctx.beginPath();
+    ctx.moveTo(spike.x,spike.y+spike.size);
+    ctx.lineTo(spike.x+spike.size/2,spike.y);
+    ctx.lineTo(spike.x+spike.size,spike.y+spike.size);
+    ctx.fill();
+
+    if(hit(player,wall)||(player.x<spike.x+spike.size&&player.x+player.w>spike.x&&player.y<spike.y+spike.size&&player.y+player.h>spike.y)){
+      if(state!=="boom"){ state="boom"; stopMusic(); playSound(80,"sawtooth",.4,.25);
+        for(let i=0;i<20;i++) particles.push({x:player.x+15,y:player.y+15,vx:(Math.random()-.5)*6,vy:(Math.random()-.5)*6});
+        if(score>best){ best=score; localStorage.setItem("best",best); }
+      }
+    }
+
+    if(skinComprada){
+      ctx.fillStyle="yellow"; ctx.fillRect(player.x,player.y,30,30);
+      ctx.fillStyle="white"; ctx.beginPath(); ctx.arc(player.x+15,player.y+12,8,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle="black"; ctx.beginPath(); ctx.arc(player.x+15,player.y+12,4,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle="gray"; ctx.lineWidth=2; ctx.beginPath(); ctx.rect(player.x+7,player.y+5,16,14); ctx.stroke();
+    }else{
+      ctx.fillStyle="#ff3b3b"; ctx.fillRect(player.x,player.y,30,30);
+      ctx.fillStyle="white"; ctx.beginPath(); ctx.arc(player.x+9,player.y+11,4,0,Math.PI*2); ctx.arc(player.x+21,player.y+11,4,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle="black"; ctx.beginPath(); ctx.arc(player.x+9,player.y+11,2,0,Math.PI*2); ctx.arc(player.x+21,player.y+11,2,0,Math.PI*2); ctx.fill();
+    }
+
+    if(state==="boom"){ particles.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; ctx.fillStyle="red"; ctx.fillRect(p.x,p.y,4,4); });
+      explode++; if(explode>30){ explode=0; state="over"; }
+    }
+
+    ctx.fillStyle="black"; ctx.font="bold 14px Arial";
+    ctx.fillText("🪙 "+monedasTotal,20,20); ctx.fillText("SCORE "+score,170,20); ctx.fillText("BEST "+best,300,20);
+  }
+
+  if(state==="menu"){
+    ctx.fillStyle="rgba(0,0,0,.9)"; ctx.fillRect(0,0,420,260);
+    ctx.fillStyle="white"; ctx.font="bold 34px Arial"; ctx.textAlign="center"; ctx.fillText("JUEGO PRO",210,100);
+    menuButtons.forEach(btn=> drawButton(btn.x,btn.y,btn.w,btn.h,btn.text==="Iniciar"?"#2ecc71":btn.text==="Tienda"?"#f39c12":"#9b59b6",btn.text));
+    ctx.textAlign="left";
+  }
+
+  if(state==="over"){
+    ctx.fillStyle="rgba(0,0,0,.9)"; ctx.fillRect(0,0,420,260);
+    ctx.fillStyle="white"; ctx.font="bold 26px Arial"; ctx.textAlign="center"; ctx.fillText("HAS PERDIDO",210,90);
+    drawButton(60,145,130,40,"#27ae60","REINTENTAR"); drawButton(230,145,130,40,"#2980b9","INICIO");
+    ctx.textAlign="left";
+  }
+
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
